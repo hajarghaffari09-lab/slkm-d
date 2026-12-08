@@ -1,3 +1,4 @@
+                                              
 import asyncio
 import logging
 import sys
@@ -9,8 +10,6 @@ from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.fsm.storage.memory import MemoryStorage
-from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
-from aiohttp import web
 from models import database as db
 from bot.handlers import register_handlers
 from core.tasks import spawn
@@ -35,6 +34,7 @@ _bg_tasks: set = set()
 
 
 async def warp_guardian_task():
+                                                                            
     enabled = await asyncio.to_thread(db.get_setting, "warp_enabled", "1")
     if enabled != "1":
         log.info("🌐 WARP غیرفعاله (warp_enabled=0) — رد شد")
@@ -67,6 +67,7 @@ async def group_listener_watchdog():
 
 
 async def fj_scheduler_loop():
+                                                                                
     import re as _re
     from core.engine import make_client
     from core.entity import resolve_group_entity
@@ -74,9 +75,9 @@ async def fj_scheduler_loop():
 
     FJ_BOT_USERNAMES = {"vornixbazarbot", "viewcenterjoin_bot"}
 
-    await asyncio.sleep(30)
+    await asyncio.sleep(30)                            
 
-    batch_index = 0
+    batch_index = 0                                       
 
     while True:
         try:
@@ -101,7 +102,8 @@ async def fj_scheduler_loop():
                 await asyncio.sleep(interval_sec)
                 continue
 
-            batch_size = min(batch_size, len(active))
+                                
+            batch_size = min(batch_size, len(active))                                                         
             start = batch_index % len(active)
             batch = (active + active)[start: start + batch_size]
             batch_index = (start + batch_size) % len(active)
@@ -161,6 +163,7 @@ async def fj_scheduler_loop():
                                 pending.append({"phone": phone, "channel": ch, "leave_at": leave_at})
                             db.set_setting("fj_pending_leaves", json.dumps(pending))
 
+                                          
                     try:
                         await client.delete_messages(entity, [sent_msg.id])
                     except Exception:
@@ -185,7 +188,8 @@ async def fj_scheduler_loop():
 
 
 async def _boot_fixed_channel_listener():
-    await asyncio.sleep(10)
+                                                                            
+    await asyncio.sleep(10)                             
     try:
         import json
         from models import database as db
@@ -193,6 +197,7 @@ async def _boot_fixed_channel_listener():
 
         channels = _fch_load()
         if not channels:
+                                              
             old = db.get_setting("fixed_channel", "")
             if old:
                 channels = [{"username": old, "title": old, "reactions": []}]
@@ -258,35 +263,29 @@ async def boot_pool_and_listener():
                 f"🎯 گروه هدف: <code>{db.fmt_group(group_id)}</code>\n"
                 f"⏱️ شیفت: {int(mn)//60}-{int(mx)//60} دقیقه\n"
                 f"✅ شیفت فعال: {POOL.active_shift}\n"
-                f"📡 حالت: Webhook",
+                f"📡 حالت: Polling",
             )
         except Exception as e:
             log.warning(f"admin {admin_id}: {e}")
     log.info("✅ ربات آماده است")
 
 
-async def on_startup(app: web.Application):
+async def on_startup():
     errs = Config.validate_polling()
     if errs:
         for e in errs:
             log.error(f"  config error: {e}")
         raise SystemExit(1)
 
-    if not Config.WEBHOOK_BASE_URL:
-        log.error("WEBHOOK_BASE_URL در .env تنظیم نشده!")
-        raise SystemExit(1)
-
     await asyncio.to_thread(db.init_db)
     await asyncio.to_thread(db.migrate_shifts)
-    db.debug_log("main", "startup", "OK", f"{Config.BOT_NAME} [webhook]")
+    db.debug_log("main", "startup", "OK", f"{Config.BOT_NAME} [polling]")
 
-    webhook_url = Config.WEBHOOK_BASE_URL.rstrip("/") + Config.WEBHOOK_PATH
-    await bot.set_webhook(
-        url=webhook_url,
-        secret_token=Config.WEBHOOK_SECRET or None,
-        drop_pending_updates=True,
-    )
-    log.info(f"✅ Webhook ثبت شد: {webhook_url}")
+    try:
+        await bot.delete_webhook(drop_pending_updates=True)
+        log.info("🧹 Webhook قبلی پاک شد")
+    except Exception as e:
+        log.warning(f"delete_webhook: {e}")
 
     wg = spawn(warp_guardian_task())
     _bg_tasks.add(wg)
@@ -294,17 +293,19 @@ async def on_startup(app: web.Application):
 
     enabled = await asyncio.to_thread(db.get_setting, "warp_enabled", "1")
     if enabled == "1" and not list((Config.PROXY_DIR / "warp_pool").glob("warp_*.conf")):
+                                                                                 
         log.info("🌐 استخر WARP خالیه — ۲۰ ثانیه صبر برای ساخت اولیه...")
         await asyncio.sleep(20)
 
     spawn(boot_pool_and_listener())
     spawn(_boot_fixed_channel_listener())
 
+                                           
     from splus_sales_bot import start_splus_bot
     spawn(start_splus_bot())
 
 
-async def on_shutdown(app: web.Application):
+async def on_shutdown():
     log.info("🛑 خاموش کردن...")
     for t in list(_bg_tasks):
         t.cancel()
@@ -324,13 +325,7 @@ async def on_shutdown(app: web.Application):
         pass
 
     try:
-        await bot.delete_webhook()
-        log.info("🧹 Webhook پاک شد")
-    except Exception as e:
-        log.warning(f"delete_webhook: {e}")
-
-    try:
-        db.debug_log("main", "shutdown", "OK", "خاموش [webhook]")
+        db.debug_log("main", "shutdown", "OK", "خاموش [polling]")
     except Exception:
         pass
 
@@ -338,33 +333,26 @@ async def on_shutdown(app: web.Application):
     log.info("🛑 ربات خاموش شد")
 
 
-def main():
+async def main():
+    dp.startup.register(on_startup)
+    dp.shutdown.register(on_shutdown)
+
     print(f"""
 ╔══════════════════════════════════════╗
 ║      🤖 {Config.BOT_NAME}
 ║      ادمین‌ها: {Config.ADMIN_IDS}
-║      حالت: Webhook
+║      حالت: Polling
 ╚══════════════════════════════════════╝
     """)
 
-    app = web.Application()
-    app.on_startup.append(on_startup)
-    app.on_shutdown.append(on_shutdown)
-
-    SimpleRequestHandler(
-        dispatcher=dp,
-        bot=bot,
-        secret_token=Config.WEBHOOK_SECRET or None,
-    ).register(app, path=Config.WEBHOOK_PATH)
-
-    setup_application(app, dp, bot=bot)
-
-    web.run_app(
-        app,
-        host=Config.WEBHOOK_HOST,
-        port=Config.WEBHOOK_PORT,
+    await dp.start_polling(
+        bot,
+        allowed_updates=dp.resolve_used_update_types(),
     )
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        log.info("🛑 توقف با Ctrl+C")
